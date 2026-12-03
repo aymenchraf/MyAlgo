@@ -5,7 +5,7 @@
   <p><i>من تطوير: الأستاذ شرف أيمن (Aymen Chraf)</i></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-1.0_Stable-059669?style=flat-square&logo=checkmarx" alt="Version 1.0 Stable" />
+    <img src="https://img.shields.io/badge/Version-1.2_Stable-059669?style=flat-square&logo=checkmarx" alt="Version 1.2 Stable" />
     <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3" />
     <img src="https://img.shields.io/badge/GUI-PyQt6-41CD52?style=flat-square&logo=qt&logoColor=white" alt="PyQt6" />
     <img src="https://img.shields.io/badge/Parser-Lark-FF6F00?style=flat-square" alt="Lark" />
@@ -146,6 +146,6 @@ Fin
 ---
 
 <div align="center">
-  <b>MyAlgo IDE — الإصدار 1.0 المستقر</b><br>
+  <b>MyAlgo IDE — الإصدار 1.2 المستقر</b><br>
   صُنع بشغف لتطوير تعليم مادة الإعلام الآلي والخوارزميات 🇩🇿
 </div>

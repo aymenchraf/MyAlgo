@@ -1,5 +1,7 @@
 """MyAlgo IDE, By Aymen Chraf"""
-import sys, os, threading, re
+import sys, os, threading, re, webbrowser
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows:fontengine=freetype")
 from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
 from PyQt6.QtCore import *
@@ -7,6 +9,7 @@ from transpiler import transpile, StepExecutor, KEYWORDS, _src_line
 from highlighter import AlgoHighlighter
 from completer import CodeCompleter
 from keyword_help import KeywordButton, KeywordHelpDialog
+from updater import APP_VERSION, GITHUB_LATEST_URL, UpdateChecker, is_newer_version
 
 C={"bg":"#F3F4F6","bg2":"#FFFFFF","hover":"#E5E7EB","gutter":"#F9FAFB",
    "text":"#1F2937","accent":"#3B82F6","green":"#10B981","red":"#EF4444",
@@ -111,8 +114,8 @@ class CodeEditor(QPlainTextEdit):
             return
         s._error_line = line_num
         s._error_flash_visible = True
-        # The first visible interval plus 5 later visible intervals = 6 flashes.
-        s._error_flash_steps_remaining = 11
+        # The first visible interval plus 4 later visible intervals = 5 flashes.
+        s._error_flash_steps_remaining = 9
         s._error_flash_timer.start()
         s._hl()
         cursor = QTextCursor(s.document().findBlockByNumber(line_num - 1))
@@ -327,8 +330,13 @@ Fin
 class MainWindow(QMainWindow):
     def __init__(s):
         super().__init__(); s.current_file=None; s._thread=None; s._result=None
+        s._latest_version = ""; s._latest_release_url = GITHUB_LATEST_URL
+        s._update_checked = False; s._update_available = False
+        s._update_checker = UpdateChecker(s)
+        s._update_checker.check_finished.connect(s._on_update_check_finished)
         s._init_ui(); s._init_actions(); s._init_toolbar(); s._init_statusbar()
         s.editor.setPlainText(SAMPLE)
+        QTimer.singleShot(250, s._start_update_check)
 
     def _init_ui(s):
         s.setWindowTitle("MyAlgo — محرر الخوارزميات التعليمي")
@@ -507,7 +515,7 @@ class MainWindow(QMainWindow):
         b4=QPushButton("🗑 إعادة تنفيذ"); b4.clicked.connect(s.act_clear); tb.addWidget(b4)
         
         sp = QWidget(); sp.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred); tb.addWidget(sp)
-        b_about=QPushButton("ℹ️ حول البرنامج"); b_about.clicked.connect(s.act_about); tb.addWidget(b_about)
+        s.btn_about=QPushButton("ℹ️ حول البرنامج"); s.btn_about.clicked.connect(s.act_about); tb.addWidget(s.btn_about)
 
     def _init_statusbar(s):
         s.status=s.statusBar(); s.lbl_pos=QLabel("سطر 1 | عمود 1"); s.lbl_file=QLabel("ملف جديد")
@@ -609,7 +617,7 @@ class MainWindow(QMainWindow):
         s._stop_exec(); s.console.clear(); s.mem_table.setRowCount(0)
         s.step_label.setText("")
 
-    def act_about(s):
+    def _build_about_dialog(s):
         dlg = QDialog(s)
         dlg.setWindowTitle("حول البرنامج — MyAlgo")
         dlg.setFixedWidth(520)
@@ -660,12 +668,12 @@ class MainWindow(QMainWindow):
         sub_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hero_layout.addWidget(sub_title)
         
-        # Badges row (Version + Stable)
+        # Badges row (Version)
         badges_layout = QHBoxLayout()
         badges_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         badges_layout.setSpacing(8)
         
-        v_badge = QLabel("  الإصدار 1.0  ")
+        v_badge = QLabel(f"  الإصدار {APP_VERSION}  ")
         v_badge.setFont(QFont("Cairo", 9, QFont.Weight.Bold))
         v_badge.setStyleSheet("""
             color: #1D4ED8;
@@ -733,20 +741,123 @@ class MainWindow(QMainWindow):
         dev_title.setStyleSheet("color: #166534; border: none; background: transparent;")
         dev_layout.addWidget(dev_title)
 
-        dev_contact = QLabel(
-            "للملاحظات والاستفسارات أو الإبلاغ عن خطأ: "
-            "<a href='mailto:aymen.chraf@gmail.com' style='color:#15803D; text-decoration:none; font-weight:bold;'>"
-            "aymen.chraf@gmail.com</a>"
+        dev_fb = QLabel(
+            " صفحتي على فيسبوك :"
+            "<a href='https://www.facebook.com/profile.php?id=61597335444141' "
+            "style='color:#1D4ED8; text-decoration:underline; font-weight:bold;'>"
+            "دليل المعلوماتية - Informatics Guide</a>"
         )
-        dev_contact.setFont(QFont("Cairo", 9))
-        dev_contact.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        dev_contact.setOpenExternalLinks(True)
-        dev_contact.setStyleSheet("color: #15803D; border: none; background: transparent;")
-        dev_layout.addWidget(dev_contact)
+        dev_fb.setFont(QFont("Cairo", 9))
+        dev_fb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        dev_fb.setOpenExternalLinks(True)
+        dev_fb.setStyleSheet("color: #166534; border: none; background: transparent;")
+        dev_layout.addWidget(dev_fb)
         
         layout.addWidget(dev_card)
+
+        # ── 4. Updates Card ──
+        upd_card = QWidget()
+        upd_card.setStyleSheet("""
+            QWidget {
+                background-color: #F8FAFC;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+            }
+        """)
+        upd_layout = QVBoxLayout(upd_card)
+        upd_layout.setContentsMargins(14, 10, 14, 10)
+        upd_layout.setSpacing(8)
+
+        update_status_lbl = QLabel()
+        update_status_lbl.setFont(QFont("Cairo", 9, QFont.Weight.DemiBold))
+        update_status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        update_status_lbl.setWordWrap(True)
+        upd_layout.addWidget(update_status_lbl)
+
+        upd_btns_row = QHBoxLayout()
+        upd_btns_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        upd_btns_row.setSpacing(8)
+
+        btn_check_updates = QPushButton("🔄 البحث عن تحديثات")
+        btn_check_updates.setFont(QFont("Cairo", 9, QFont.Weight.Bold))
+        btn_check_updates.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_check_updates.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #1E293B;
+                border: 1px solid #CBD5E1;
+                border-radius: 7px;
+                padding: 6px 14px;
+            }
+            QPushButton:hover {
+                background-color: #F1F5F9;
+                border-color: #94A3B8;
+            }
+            QPushButton:disabled {
+                color: #94A3B8;
+                background-color: #F8FAFC;
+            }
+        """)
+        upd_btns_row.addWidget(btn_check_updates)
+
+        btn_download_latest = QPushButton("⬇ تنزيل النسخة الأحدث")
+        btn_download_latest.setFont(QFont("Cairo", 9, QFont.Weight.Bold))
+        btn_download_latest.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_download_latest.setStyleSheet("""
+            QPushButton {
+                background-color: #10B981;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 7px;
+                padding: 6px 16px;
+            }
+            QPushButton:hover {
+                background-color: #059669;
+            }
+        """)
+        btn_download_latest.clicked.connect(s.act_download_update)
+        upd_btns_row.addWidget(btn_download_latest)
+        upd_layout.addLayout(upd_btns_row)
+        layout.addWidget(upd_card)
+
+        def _refresh_update_ui(has_update, latest_ver, failed=False):
+            btn_check_updates.setEnabled(True)
+            btn_check_updates.setText("🔄 البحث عن تحديثات")
+            if has_update and latest_ver:
+                update_status_lbl.setText(f"🎉 يتوفر إصدار أحدث ({latest_ver}) — الإصدار الحالي: {APP_VERSION}")
+                update_status_lbl.setStyleSheet("color: #15803D; border: none; background: transparent;")
+                btn_download_latest.setToolTip(f"الانتقال إلى صفحة الإصدار {latest_ver} على GitHub")
+                btn_download_latest.setVisible(True)
+            elif failed:
+                update_status_lbl.setText("⚠️ تعذّر الاتصال بـ GitHub، تحقق من اتصالك بالإنترنت.")
+                update_status_lbl.setStyleSheet("color: #B45309; border: none; background: transparent;")
+                btn_download_latest.setVisible(False)
+            elif s._update_checked:
+                update_status_lbl.setText(f"✅ أنت تستخدم أحدث إصدار من البرنامج ({APP_VERSION})")
+                update_status_lbl.setStyleSheet("color: #1D4ED8; border: none; background: transparent;")
+                btn_download_latest.setVisible(False)
+            else:
+                update_status_lbl.setText("اضغط للتحقق من توفر إصدار أحدث على GitHub")
+                update_status_lbl.setStyleSheet("color: #475569; border: none; background: transparent;")
+                btn_download_latest.setVisible(False)
+
+        _refresh_update_ui(s._update_available, s._latest_version)
+
+        def _on_dialog_check_done(has_update, latest_ver, release_url):
+            _refresh_update_ui(has_update, latest_ver, failed=(not latest_ver))
+
+        def _trigger_manual_check():
+            btn_check_updates.setEnabled(False)
+            btn_check_updates.setText("⏳ جاري البحث...")
+            update_status_lbl.setText("⏳ جاري فحص أحدث إصدار على GitHub...")
+            update_status_lbl.setStyleSheet("color: #475569; border: none; background: transparent;")
+            s._start_update_check()
+
+        btn_check_updates.clicked.connect(_trigger_manual_check)
+        s._update_checker.check_finished.connect(_on_dialog_check_done)
+        dlg.finished.connect(lambda _=0: s._disconnect_update_slot(_on_dialog_check_done))
         
-        # ── 4. Close Button ──
+        # ── 5. Close Button ──
         btn = QPushButton("إغلاق")
         btn.setFont(QFont("Cairo", 11, QFont.Weight.Bold))
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -770,8 +881,50 @@ class MainWindow(QMainWindow):
         bl.addWidget(btn)
         bl.addStretch()
         layout.addLayout(bl)
-        
+
+        return dlg, {
+            "status_label": update_status_lbl,
+            "btn_check": btn_check_updates,
+            "btn_download": btn_download_latest,
+        }
+
+    def _disconnect_update_slot(s, slot):
+        try:
+            s._update_checker.check_finished.disconnect(slot)
+        except Exception:
+            pass
+
+    def act_about(s):
+        dlg, _ = s._build_about_dialog()
         dlg.exec()
+
+    def _start_update_check(s):
+        s._update_checker.start_check(APP_VERSION)
+
+    def _on_update_check_finished(s, has_update, latest_version, release_url):
+        s._update_checked = bool(latest_version)
+        s._update_available = bool(has_update)
+        if latest_version:
+            s._latest_version = latest_version
+            s._latest_release_url = release_url or GITHUB_LATEST_URL
+        if has_update and latest_version:
+            s.btn_about.setText("ℹ️ حول البرنامج (تحديث متاح)")
+            s.btn_about.setToolTip(f"يتوفر إصدار أحدث ({latest_version}) — اضغط لفتح نافذة حول البرنامج والتنزيل")
+            if hasattr(s, "status"):
+                s.status.showMessage(f"🔔 يتوفر إصدار أحدث للبرنامج ({latest_version}) — افتح 'حول البرنامج'", 8000)
+        else:
+            s.btn_about.setText("ℹ️ حول البرنامج")
+            s.btn_about.setToolTip("")
+
+    def act_download_update(s):
+        url = s._latest_release_url or GITHUB_LATEST_URL
+        if not QDesktopServices.openUrl(QUrl(url)):
+            webbrowser.open(url)
+
+    def closeEvent(s, event):
+        s._update_checker.cancel()
+        s._stop_exec()
+        super().closeEvent(event)
 
     def show_keyword_help(s, kw):
         dlg = KeywordHelpDialog(kw, s)
@@ -854,7 +1007,9 @@ if __name__=="__main__":
     QFontDatabase.addApplicationFont(resource_path(os.path.join("fonts", "Cairo-Regular.ttf")))
     QFontDatabase.addApplicationFont(resource_path(os.path.join("fonts", "Cairo-Bold.ttf")))
     QFontDatabase.addApplicationFont(resource_path(os.path.join("fonts", "JetBrainsMono-Regular.ttf")))
-    app.setFont(QFont("Cairo", 11))
+    app_font = QFont("Cairo", 11)
+    app_font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+    app.setFont(app_font)
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft); app.setStyle("Fusion")
     p=app.palette()
     p.setColor(QPalette.ColorRole.Window,QColor(C['bg']))

@@ -3,6 +3,7 @@ MyAlgo IDE - نافذة شرح الكلمات المحجوزة والتعليم�
 Keyword Help & Documentation Module for MyAlgo IDE
 """
 
+import html
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QWidget, QFrame, QApplication, QPlainTextEdit
@@ -73,9 +74,9 @@ KEYWORD_DOCS = {
         "title": "قسم التصريح عن الثوابت (Constante)",
         "category": "التصريحات",
         "description": "يُستخدم لتعريف قيم ثابتة لا تتغير قيمتها أبداً طوال فترة عمل الخوارزمية (مثل الثوابت الرياضية والفيزيائية).",
-        "syntax": "Constante\n    <Nom_Constante> = <Valeur>;",
-        "example": "Constante\n    PI = 3.14159;\n    TVA = 0.19;\n    MAX_ELEVES = 40;",
-        "tip": "إذا حاولت تعديل قيمة ثابت بتعليمة إسناد (<-) سيعتبره المحرر خطأً لأن قيمته محمية من التغيير."
+        "syntax": "Constante\n    <Nom_Constante> <- <Valeur>;",
+        "example": "Constante\n    PI <- 3.14159;\n    TVA <- 0.19;\n    MAX_ELEVES <- 40;",
+        "tip": "يجب إسناد قيمة للثابت عند التصريح عنه مباشرة باستخدام سهم الإسناد (<-)، وإذا حاولت تعديل قيمته لاحقاً داخل الخوارزمية سيعتبره المحرر خطأً لأن قيمته محمية من التغيير."
     },
     "entier": {
         "title": "النوع العددي الصحيح (entier)",
@@ -483,7 +484,8 @@ class KeywordHelpDialog(QDialog):
         tip_icon.setStyleSheet("border: none; background: transparent;")
         tip_layout.addWidget(tip_icon)
         
-        tip_text = QLabel(f"<b>تلميح هام:</b> {self.doc['tip']}")
+        escaped_tip = html.escape(self.doc['tip']).replace("&lt;-", "\u202A&lt;-\u202C")
+        tip_text = QLabel(f"<b>تلميح هام:</b> {escaped_tip}")
         tip_text.setFont(QFont("Cairo", 10))
         tip_text.setWordWrap(True)
         tip_text.setStyleSheet("color: #854D0E; border: none; background: transparent; line-height: 140%;")
